@@ -499,6 +499,10 @@ def feed_file(e):
             f = json.load(open(path))
         except Exception:
             continue
+        # A coin can have an old file from an earlier trade. Its first price is hours old, so a twin must never buy from it
+        # (until Dec 23 2026 three in four survivor twins did, and "bought" before their signal).
+        if (f.get("startedAt") or 0) < S.ts_of(e["logged"]) - 60:
+            continue
         if f.get("solUsd") and (best is None or (f.get("ticksN") or 0) > (best.get("ticksN") or 0)):
             best = f
     return best

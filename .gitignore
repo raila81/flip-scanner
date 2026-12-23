@@ -3,3 +3,6 @@ __pycache__/
 .DS_Store
 .claude/
 data/feed/
+data/books.json
+data/track.json
+data/insights.json

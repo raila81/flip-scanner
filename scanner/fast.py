@@ -14,6 +14,7 @@ State outside the repo (--state): seen.json, which coins were checked when.
 Usage: python3 scanner/fast.py [--loop] [--once] [--no-git] [--state /var/lib/flip-scanner] [--out data]
 """
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -27,6 +28,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scan as S  # noqa: E402
 import playbooks as PB  # noqa: E402
+import summary as SUM  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 S.PAUSE = 5              # GeckoTerminal says 30 calls a minute, but 3.5 s still drew "slow down" (30 s lost each); 5 s is faster overall
@@ -549,7 +551,32 @@ def cycle(state, track, fast, books, out):
 
 # ---------- git: pull the GitHub scan's latest.json and code, push our two files ----------
 def git(*args):
-    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=180)
+    # ProtectHome hides /home/flipbot; git then warned on every cleanup, stopped cleaning and .git grew to 44 GB (Dec 23 2026)
+    env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(ROOT, ".git"))
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=180, env=env)
+
+
+def weekly_backup(paths, out):
+    """books.json and track.json (100 MB) are too big to commit every cycle, so they stay on the VPS (gitignored). Once a week a
+    zipped copy goes to GitHub. Returns the files to push."""
+    done = []
+    for path in paths:
+        gz = os.path.join(out, "backup", os.path.basename(path) + ".gz")
+        stamp = os.path.join(out, "backup", os.path.basename(path) + ".date")
+        try:
+            last = float(open(stamp).read())
+        except (OSError, ValueError):
+            last = 0
+        if time.time() - last < 7 * 86400 or not os.path.exists(path):
+            continue
+        os.makedirs(os.path.dirname(gz), exist_ok=True)
+        with open(path, "rb") as src, gzip.open(gz + ".tmp", "wb") as dst:
+            shutil.copyfileobj(src, dst)
+        os.replace(gz + ".tmp", gz)
+        with open(stamp, "w") as f:
+            f.write(str(int(time.time())))
+        done += [gz, stamp]
+    return done
 
 
 def clear_stale_rebase():
@@ -644,8 +671,13 @@ def main():
         save(track_path, track)
         save(fast_path, fast)
         save(books_path, books)
+        try:
+            SUM.write(books, args.out)  # small file for the strategy page
+        except Exception as e:
+            S.say(f"strategies.json failed: {str(e)[:160]}")
         if not args.no_git:
-            push([os.path.relpath(track_path, ROOT), os.path.relpath(fast_path, ROOT), os.path.relpath(books_path, ROOT)])  # data/feed stays on the VPS only (129 MB of price paths: pushing it jammed the repo, Oct 23-25 2026)
+            files = [fast_path, os.path.join(args.out, "strategies.json")] + weekly_backup([books_path, track_path], args.out)
+            push([os.path.relpath(f, ROOT) for f in files if os.path.exists(f)])  # data/feed, books.json and track.json stay on the VPS
         if args.once or not args.loop:
             break
         time.sleep(max(20, CYCLE_S - (time.time() - started)))

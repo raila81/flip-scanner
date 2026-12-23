@@ -52,12 +52,12 @@ a{color:inherit}
     <div class="seg" id="sort" role="group" aria-label="Sort"><span class="muted small">Sort</span>
       <button data-v="avg">Best per trade</button><button data-v="net">Best total</button><button data-v="n">Most trades</button></div>
   </div>
-  <h2>Real prices</h2>
-  <p class="muted small">Pretend money, real prices read from the coin's pool. Fees and slow sells are counted. Each chart has its own scale.</p>
+  <h2>Running now</h2>
+  <p class="muted small">Pretend money, real prices from the coin's pool, or from Binance for the crash bounce tests. Fees are counted. Each chart has its own scale.</p>
   <div class="grid" id="real"></div>
-  <h2>Estimated prices only</h2>
-  <p class="muted small">No real price check exists for these, so the results may look better than real life. They cannot pass the bot test.</p>
-  <div class="grid" id="paper"></div>
+  <details id="old"><summary><b>Stopped strategies</b> <span class="muted" id="oldn"></span></summary>
+  <p class="muted small">These lost money, so they make no new trades. Trades still open will finish. Their history stays here.</p>
+  <div class="grid" id="stopped"></div></details>
   <p class="muted small" style="margin-top:28px"><a href="yields.html">Yield Scanner</a></p>
 </main>
 <script>
@@ -65,7 +65,7 @@ const $ = s => document.querySelector(s), esc = s => String(s ?? "").replace(/[&
 const usd = v => (Math.round(v) < 0 ? "-" : "+") + "$" + Math.abs(Math.round(v)).toLocaleString("en-US"), pct = v => (v < 0 ? "-" : "+") + Math.abs(v).toFixed(1) + "%";
 const day = t => new Date(t * 1000).toLocaleDateString("en-GB", {day: "numeric", month: "short"});
 const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0, sum = a => a.reduce((x, y) => x + y, 0);
-const url = u => /^https:\/\/dexscreener\.com\//.test(u || "") ? esc(u) : "#";
+const url = u => /^https:\/\/(dexscreener|www\.binance)\.com\//.test(u || "") ? esc(u) : "#";
 const MIN_TRADES = 100, MIN_DAYS = 30;
 let data = null, view = {period: "0", sort: "avg"};
 try { Object.assign(view, JSON.parse(localStorage.getItem("labView") || "{}")); } catch (e) {}
@@ -108,7 +108,7 @@ function card(s) {
   const a = s.now, c = a.net >= 0 ? "good" : "bad", ok = s.tests.filter(t => t[0]).length, left = s.missed + s.late + s.broken;
   return `<article class="card"><div class="top"><h3>${esc(s.label)}</h3><span class="net ${a.n ? c : ""}">${a.n ? usd(a.net) : "No trades"}</span></div>${chart(s)}
     <dl class="facts"><div><dt>Per trade</dt><dd>${a.n ? pct(a.avg) : "–"}</dd></div><div><dt>Winners</dt><dd>${a.n ? Math.round(a.win) + "%" : "–"}</dd></div><div><dt>Trades</dt><dd>${a.n}${s.open ? ` <span class="muted small">+${s.open} open</span>` : ""}</dd></div></dl>
-    <details data-d="${s.key}"${openCards.has(s.key) ? " open" : ""}><summary>Rules and bot test: ${ok} of ${s.tests.length} passed</summary><p class="small">${esc(s.rules)} $${s.size} a trade.</p>
+    <details data-d="${s.key}"${openCards.has(s.key) ? " open" : ""}><summary>Rules and bot test: ${ok} of ${s.tests.length} passed</summary><p class="small">${esc(s.rules)} $${s.size} a trade.${s.real ? "" : " Prices are estimates, so real results would likely be worse."}</p>
     <ul class="tests">${s.tests.map(t => `<li><span class="${t[0] ? "good" : "bad"}">${t[0] ? "Yes" : "No"}</span>${t[1]}</li>`).join("")}</ul>
     ${left ? `<p class="muted small">Left out: ${s.missed} not filled, ${s.late} bought at the wrong time, ${s.broken} with broken prices.</p>` : ""}
     <table>${s.recent.map(r => `<tr><td><a href="${url(r.u)}" target="_blank" rel="noopener">${esc(r.s)}</a><br><span class="muted">${esc(r.o)}, ${day(r.t)}</span></td><td class="${r.p >= 0 ? "good" : "bad"}">${usd(r.p)}</td></tr>`).join("")}</table></details></article>`;
@@ -116,12 +116,13 @@ function card(s) {
 const openCards = new Set();
 function render() {
   const S = data.strategies; S.forEach(s => { s.all = score(s, 0); s.tests ||= tests(s); s.now = score(s, +view.period); });
-  const passed = S.filter(s => s.tests.every(t => t[0])), real = S.filter(s => s.real), green = real.filter(s => s.all.net > 0);
+  const on = S.filter(s => !s.stopped), off = S.filter(s => s.stopped);
+  const passed = on.filter(s => s.tests.every(t => t[0])), real = on, green = real.filter(s => s.all.net > 0);
   $("#updated").textContent = "Updated " + new Date(data.updated).toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
   $("#status").innerHTML = passed.length ? `<b>${passed.length} of ${real.length} strategies passed the bot test</b><span>${passed.map(s => esc(s.label)).join(", ")}</span>`
-    : `<b>No strategy is ready for the bot yet</b><span class="muted">${green.length} of ${real.length} make money on real prices so far. A strategy must pass every line of the bot test first.</span>`;
+    : `<b>No strategy is ready for the bot yet</b><span class="muted">${green.length} of ${real.length} running strategies make money so far. A strategy must pass every line of the bot test first.</span>`;
   const key = s => s.now.n ? s.now[view.sort] : -Infinity, sorted = a => [...a].sort((x, y) => key(y) - key(x) || 0);
-  $("#real").innerHTML = sorted(real).map(card).join(""); $("#paper").innerHTML = sorted(S.filter(s => !s.real)).map(card).join("");
+  $("#real").innerHTML = sorted(on).map(card).join(""); $("#stopped").innerHTML = sorted(off).map(card).join(""); $("#oldn").textContent = `(${off.length})`;
   for (const id of ["period", "sort"]) document.querySelectorAll(`#${id} button`).forEach(b => b.setAttribute("aria-pressed", b.dataset.v === view[id]));
 }
 for (const id of ["period", "sort"]) $("#" + id).addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; view[id] = b.dataset.v; try { localStorage.setItem("labView", JSON.stringify(view)); } catch (x) {} if (data) render(); });

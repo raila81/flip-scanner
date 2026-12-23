@@ -1,0 +1,1 @@
+Dec 23 2026 study. prep/grid/score/surv/last replay recorded coin prices; maj downloads 4-hour Binance candles for 52 established Solana coins; trend/clus/dip replay about 7,000 rule sets on them (chosen on 2024-25, checked on 2026). Shipped rules: scanner/majors.py and surv_calm in scanner/playbooks.py. Data files are not kept.

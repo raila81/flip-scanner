@@ -141,6 +141,14 @@ BOOKS = {
     "surv_mid3x": dict(label="v3 Survivor mid-cap 3x", take="surv_mid3x", entry="market", legs=[{"part": 1.0, "tp": 3.0}], stop=0.70, timeH=48,
                        size=50, maxOpen=10, dayLoss=100,
                        desc="Survivor coins worth $100K-500K that sit 20-60% under their top since launch. Market buy. Sell all at 3x, stop 30%, out after 48 hours. Study: +36% a trade but only 29% won and 34 coins, so few big wins carry it."),
+    # Dec 23 2026: the only survivor setting (of about 60 tried) that was green in both the older and newer part of 45 recorded coins.
+    "surv_calm": dict(label="v4 Survivor, calm volume", take="surv_calm", entry="market", legs=[{"part": 1.0, "tp": 1.6}], stop=0.80, timeH=12,
+                      size=50, maxOpen=10, dayLoss=100,
+                      desc="Survivor coins with 24h volume under the market cap. Market buy. Sell all at 1.6x, stop 20%, out after 12 hours. Replay: +6.6% a trade, but only 45 coins, so this is a guess to test."),
+    "rec_fresh": dict(label="Price recorder, fresh coins", take="pass", entry="market", legs=[{"part": 1.0, "tp": 1000}], stop=0.01, timeH=4,
+                      size=50, maxOpen=15, dayLoss=1e9, desc="Not a strategy. Records real prices for 4 hours."),
+    "rec_surv": dict(label="Price recorder, survivors", take="rec_surv", entry="market", legs=[{"part": 1.0, "tp": 1000}], stop=0.01, timeH=24,
+                     size=50, maxOpen=20, dayLoss=1e9, desc="Not a strategy. Records real prices for 24 hours."),
     "curve_run": dict(label="Curve run", take="curve", entry="market", legs=None, legsFn="to90", stop=0.70, timeH=1.5, size=50, maxOpen=5, dayLoss=100,
                       desc="Coins still on the pump.fun curve, 30-80% full. Market buy. Sell all at the price the curve has when 90% full, stop 30%, out after 90 minutes."),
     "curve_quick": dict(label="Curve quick", take="curve", entry="market", legs=[{"part": 1.0, "tp": 1.5}], stop=0.75, timeH=0.5, size=50, maxOpen=5, dayLoss=100,
@@ -223,8 +231,10 @@ def takes(book, c, src_key):
         return src_key == "big"
     if src_key == "big":
         return False
-    if t == "surv":
+    if t in ("surv", "rec_surv"):
         return src_key == "survivors"
+    if t == "surv_calm":   # 24h volume under the market cap
+        return src_key == "survivors" and 0 < (c.get("vol24") or 0) < (c.get("mc") or 0)
     if t == "surv_big":    # pool $40K+ and 24h volume under the market cap
         return src_key == "survivors" and (c.get("liq") or 0) >= 40000 and 0 < (c.get("vol24") or 0) < (c.get("mc") or 0)
     if t == "surv_mid3x":  # market cap $100K-500K and 20-60% under the top since launch
@@ -295,6 +305,8 @@ def consider(books, cards):
     for name, b in BOOKS.items():
         cfg[name] = dict(label=b["label"], desc=b["desc"], size=b["size"], maxOpen=b["maxOpen"], dayLoss=b["dayLoss"],
                          skipped=cfg.get(name, {}).get("skipped", {}), mirror=b.get("mirror"), slip=b.get("slip"))
+        if name.removesuffix("_chain") in RETIRED:
+            continue
         for c, src in cards:
             key = f"{name}:{c['token']}"
             mirror = trades.get(f"{b['mirror']}:{c['token']}") if b.get("mirror") else None
@@ -397,6 +409,20 @@ def simulate(e, candles):
     e.update(cash=r["cash"], pos=r["pos"], best=r["best"], exit=r["exit"], outcome=out, final=r["pos"] == 0)
 
 
+# Dropped on Dec 23 2026 (Rainer: "drop the clear losers"): each lost money over 70+ trades, on real prices where they exist.
+# They open no new trades, their open trades finish, and their history stays on the page. Delete a key here to restart it.
+RETIRED = {"card", "entry_limit", "entry_market", "nochase", "freshdip", "quick", "surv_quick", "surv_swing", "surv_2x", "curve_run", "curve_quick",
+           "trail_tight", "trail_tight_s15", "trail_tight_s20", "trail_tight_run", "trail_pool", "famous_exact", "famous_exact_run",
+           "meta_first", "meta_leader", "be_2x", "sell30", "calm10", "calm10_safe", "big"}
+# Not strategies: they never sell early, so the live feed keeps recording real prices for later studies. Hidden on the page.
+RECORDERS = {"rec_fresh", "rec_surv"}
+
+
+def lane_on(*keys):
+    """False when every strategy that uses a lane is retired, so the scanner can skip its checks."""
+    return any(k not in RETIRED for k in keys)
+
+
 # Real trades around each paper stop (added Oct 18 2026): the paper book fills a stop at the candle low minus 10%.
 # To learn what a real sell would have fetched, the real swaps of the stop minute are saved from GeckoTerminal the
 # moment the paper trade closes (the trades endpoint only keeps the last 300 trades, so it must happen right away).
@@ -405,7 +431,7 @@ def simulate(e, candles):
 # chain price reaches the limit), and sells from the live tick path: targets at their price, stops and trailing stops
 # EXIT_DELAY_S after the price crosses them, minus the price impact of the whole position and the 0.3% pool fee.
 # Curve and meta books trade bonding curves, which the feed cannot watch, so they get no twin.
-LIVE_SKIP = {"curve_run", "curve_quick", "meta_first", "meta_leader"}
+LIVE_SKIP = {"curve_run", "curve_quick", "meta_first", "meta_leader"} | RECORDERS
 for _k, _b in list(BOOKS.items()):
     if _b.get("mirror") or _k in LIVE_SKIP or _k.endswith("_chain"):
         continue
@@ -413,7 +439,7 @@ for _k, _b in list(BOOKS.items()):
                                 desc="Real-money version: the same buys as \"" + _b["label"] + "\", but at the on-chain price the live feed saw 1 second after the paper buy"
                                      + (" (limit buys fill when the chain price reaches the limit)" if _b["entry"] == "limit" else "")
                                      + ". Every sell is priced from the live pool: targets at their price, stops and trailing stops 2 seconds after the price crosses them, minus the price impact of the whole position and the pool fee. Original rules: " + _b["desc"])
-RECORD_BOOKS = {k for k in BOOKS if k + "_chain" in BOOKS}  # the live feed watches every source book with a twin
+RECORD_BOOKS = {k for k in BOOKS if k + "_chain" in BOOKS} | RECORDERS  # the live feed watches every source book with a twin
 SEASON2 = "2026-10-22T18:30:00+00:00"  # season 2 (real chain price twins live): the page can show every book from this moment only
 DATA_DIR = None  # set by fast.py; the live feed (scanner/feed.py) reads data/feed/watch.json and writes data/feed/<key>.json
 

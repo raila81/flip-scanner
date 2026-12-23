@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scan as S  # noqa: E402
 import playbooks as PB  # noqa: E402
+import majors as MJ  # noqa: E402
 import summary as SUM  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -445,7 +446,7 @@ def cycle(state, track, fast, books, out):
     S.TAKEN.clear()
     pools, read, planned = fetch_lists()
     surv_pools = survivor_pools(track)
-    curve_cands, curve_pools = curve_coins()
+    curve_cands, curve_pools = curve_coins() if PB.lane_on("curve_run", "curve_quick") else ({}, [])
     seen = state.setdefault("seen", {})
     now = time.time()
     changed = False
@@ -463,7 +464,7 @@ def cycle(state, track, fast, books, out):
             if key == "survivors":
                 # A coin that passed as a fresh graduate and is still alive at 6+ hours is exactly a survivor: it gets its own
                 # entry here. Only the survivor playbooks' own trades count as "done" for this lane.
-                if f"surv_swing:{tok}" in books.get("trades", {}):
+                if f"rec_surv:{tok}" in books.get("trades", {}) or f"surv_swing:{tok}" in books.get("trades", {}):
                     continue
             elif key == "curve":
                 if f"curve_quick:{tok}" in books.get("trades", {}) or tok not in curve_cands:
@@ -512,8 +513,8 @@ def cycle(state, track, fast, books, out):
                                    failed=[c for c in cards if c["verdict"] == "FAIL"]))
     # Big-coin lane: rejected only for size, checked for safety, paper traded by the "Big coins" playbook only
     big_rej = {r["token"]: r for s in res["sources"] if s["key"] not in ("survivors", "curve") for r in s["rejected"] if r["reason"].startswith("market cap over")}
-    big_cards = big_lane(list(big_rej.values()), seen, now)
-    meta_cards, n_bursts = meta_lane(state, now)
+    big_cards = big_lane(list(big_rej.values()), seen, now) if PB.lane_on("big") else []
+    meta_cards, n_bursts = meta_lane(state, now) if PB.lane_on("meta_first", "meta_leader") else ([], 0)
     res["finished"] = now_iso()
     PB.backfill_mirrors(books)  # twin books (stop-slippage test) start with the whole history of their source book
     opened = PB.consider(books, [(c, s["key"]) for s in res["sources"] for c in s["passed"]] + [(c, "big") for c in big_cards if S.is_pass(c)]
@@ -651,6 +652,10 @@ def main():
             cycle(state, track, fast, books, args.out)
         except Exception as e:
             S.say(f"cycle failed ({e})")
+        try:
+            MJ.step(books, S.say)
+        except Exception as e:
+            S.say(f"majors failed ({e})")
         if time.time() - last_check > CHECK_EVERY_S:
             cache = {}
             try:

@@ -12,9 +12,10 @@ Run: python3 scanner/summary.py [data dir]
 import json, os, sys
 from datetime import datetime, timezone
 
+import majors as MJ
 import playbooks as PB
 
-SKIP = {"trail_tight_s15", "trail_tight_s20"}  # fill-quality tests, not strategies
+SKIP = {"trail_tight_s15", "trail_tight_s20"} | PB.RECORDERS  # fill-quality tests and price recorders, not strategies
 MAX_MULT = 10
 
 
@@ -52,10 +53,10 @@ def build(books):
                 continue
             rows.append((int(t["exit"]), round(t["size"] * (mult * (1 - PB.COST) - 1), 2), t))
         rows.sort(key=lambda r: r[0])
-        out.append(dict(key=key, label=b["label"], rules=b["desc"], size=b["size"], real=real, open=open_n, missed=missed, late=late, broken=broken,
+        out.append(dict(key=key, label=b["label"], rules=b["desc"], size=b["size"], real=real, stopped=key in PB.RETIRED, open=open_n, missed=missed, late=late, broken=broken,
                         trades=[[r[0], r[1]] for r in rows],
                         recent=[dict(s=r[2]["symbol"], u=r[2]["chart"], t=r[0], p=r[1], o=r[2]["outcome"].replace(" (real chain price)", "")) for r in rows[-10:][::-1]]))
-    return dict(updated=books.get("updated"), cost=PB.COST, strategies=out)
+    return dict(updated=books.get("updated"), cost=PB.COST, strategies=MJ.summary(books) + out)
 
 
 def write(books, data_dir):

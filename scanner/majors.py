@@ -25,6 +25,9 @@ RULES = {
                             "Prices from Binance, 1% costs. Replay: +7.4% a trade in 2024-25 (100 trades), only +0.2% in 2026 (39 trades)."),
 }
 
+# Stopped Dec 23 2026: both failed the deep test (research/deeptest). Open trades finish, no new ones. Remove a key to restart it.
+RETIRED = {"crash_day", "crash_3day"}
+
 
 def klines(coin, interval, **q):
     u = f"{COINS[coin]}?symbol={coin}USDT&interval={interval}" + "".join(f"&{k}={v}" for k, v in q.items())
@@ -71,6 +74,8 @@ def step(books, say=print, now=None):
             if r:
                 t.update(mult=r[0], exit=int(r[1]), outcome=r[2])
                 say(f"majors: {t['coin']} {t['book']} closed, {r[2]}, {(r[0] - 1 - COST) * 100:+.1f}%")
+    if not set(RULES) - RETIRED:
+        return
     bar = now // H4 * H4  # the candle that just closed ended here
     if m["bar"] == bar or now - bar < 5:
         return
@@ -88,6 +93,8 @@ def step(books, say=print, now=None):
         if not done or done[-1][0] + H4 != bar or k[-1][0] != bar:
             continue  # no fresh candle: the coin stopped trading
         for name, r in RULES.items():
+            if name in RETIRED:
+                continue
             live = [t for t in m["trades"] if t["book"] == name and not t.get("exit")]
             if signal(done, r) and len(live) < MAX_OPEN and coin not in {t["coin"] for t in live}:
                 m["trades"].append(dict(book=name, coin=coin, entry=price, entryT=now, size=SIZE))
@@ -105,7 +112,7 @@ def summary(books):
         done = sorted((t for t in ts if t.get("exit")), key=lambda t: t["exit"])
         pay = lambda t: round(t["size"] * (t["mult"] - 1 - COST), 2)
         link = lambda c: f"https://www.binance.com/en/trade/{c}_USDT" if c in SPOT else f"https://www.binance.com/en/futures/{c}USDT"
-        out.append(dict(key=name, label=r["label"], rules=r["desc"], size=SIZE, real=True, open=len(ts) - len(done), missed=0, late=0, broken=0,
+        out.append(dict(key=name, label=r["label"], rules=r["desc"], size=SIZE, real=True, stopped=name in RETIRED, open=len(ts) - len(done), missed=0, late=0, broken=0,
                         trades=[[t["exit"], pay(t)] for t in done],
                         recent=[dict(s=t["coin"], u=link(t["coin"]), t=t["exit"], p=pay(t), o=t["outcome"]) for t in done[-10:][::-1]]))
     return out

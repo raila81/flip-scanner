@@ -413,7 +413,8 @@ def simulate(e, candles):
 # They open no new trades, their open trades finish, and their history stays on the page. Delete a key here to restart it.
 RETIRED = {"card", "entry_limit", "entry_market", "nochase", "freshdip", "quick", "surv_quick", "surv_swing", "surv_2x", "curve_run", "curve_quick",
            "trail_tight", "trail_tight_s15", "trail_tight_s20", "trail_tight_run", "trail_pool", "famous_exact", "famous_exact_run",
-           "meta_first", "meta_leader", "be_2x", "sell30", "calm10", "calm10_safe", "big"}
+           "meta_first", "meta_leader", "be_2x", "sell30", "calm10", "calm10_safe", "big",
+           "surv_calm"}  # surv_calm: stopped the same day, no known reason why it should work (research/deeptest)
 # Not strategies: they never sell early, so the live feed keeps recording real prices for later studies. Hidden on the page.
 RECORDERS = {"rec_fresh", "rec_surv"}
 
